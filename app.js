@@ -1,6 +1,6 @@
 // O ecrã do Jarvis: lê a API do servidor, ouve o canal de eventos e desenha os painéis (radar, gráfico, máquina do tempo,
 // observações, agora, conta, notícias, calendário, conversa e opções). Lembra o símbolo, o tempo e as camadas.
-import { criarGrafico, numerosAviso } from './grafico.js?v=12307728c5'
+import { criarGrafico, numerosAviso } from './grafico.js?v=c23f9a3c0d'
 
 const CODIGO = document.querySelector('meta[name="jarvis-codigo"]').content
 const $ = id => document.getElementById(id)
@@ -24,6 +24,9 @@ const quando = ms => { const d = diaDe(ms); return (d === diaDe(Date.now()) ? ''
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 // na página da nuvem (o link fixo do amigo, 24/10) a API vem do Supabase; no Mac é a do próprio servidor
 const BASE = window.JARVIS_API || ''
+// 17/11 (o Supabase grátis bloqueou a 12/11 por excesso de chamadas): na página da nuvem os pedidos de tempo a tempo são
+// mais espaçados (cada um acorda a função na nuvem); no Mac ficam como estavam
+const cada = (noMac, naNuvem) => BASE ? naNuvem : noMac
 const api = async c => { const r = await fetch(BASE + '/api/' + c); const j = await r.json(); if (!r.ok) throw new Error(j.erro || c); return j }
 async function post(c, corpo) {
   const r = await fetch('/api/' + c, { method: 'POST', headers: { 'content-type': 'application/json', 'x-jarvis': CODIGO }, body: JSON.stringify(corpo) })
@@ -1526,7 +1529,7 @@ function estrategiasTP(E) {
 }
 // 29/10 («o meu sócio não tem muitas coisas que eu tenho, tipo lucro: mete mesmo igual como eu tou a ver»): o amigo também
 // tem a barra, com os € e o placar (antes só o placar); na nuvem vem da volta, de 2 em 2 min
-{ const res = () => api('resultado').then(resultado, () => {}); res(); setInterval(seVisivel(res), 60e3) }
+{ const res = () => api('resultado').then(resultado, () => {}); res(); setInterval(seVisivel(res), cada(60e3, 120e3)) }
 $('resultado').addEventListener('mouseenter', () => {
   const d = $('resultadoDica'), b = $('resultado').getBoundingClientRect()
   if (!d.innerHTML) return
@@ -1566,7 +1569,7 @@ if (!AMIGO) {
 api('ping').then(p => { const v0 = p.versao; verPausa(p); setInterval(seVisivel(() => api('ping').then(q => {
   if (q.versao && v0 && q.versao !== v0) location.reload()
   verPausa(q)
-}, () => {})), 15e3) }, () => {})
+}, () => {})), cada(15e3, 120e3)) }, () => {})
 // 29/10 («ele diz que ainda não está»: o Chrome do sócio ficou com a versão antiga, mesmo a recarregar): na nuvem o ping
 // não traz a versão, por isso a página sabe com que versão foi publicada (nuvem/publicar.sh) e vê de 2 em 2 min a
 // versao.txt; se já há outra, recarrega sozinha (no máximo uma vez em 5 min, se o GitHub ainda der a antiga)
@@ -1589,9 +1592,9 @@ function graficoDeTempo() {
 if (AMIGO) {
   const estado = ok => { ligado = ok; pintarLigacao() }
   estado(true)
-  setInterval(seVisivel(() => { api('analise?s=' + est.simbolo).then(d => { estado(true); if (d.simbolo === est.simbolo) analise(d) }, () => estado(false)); graficoDeTempo() }), 30e3)
+  setInterval(seVisivel(() => { api('analise?s=' + est.simbolo).then(d => { estado(true); if (d.simbolo === est.simbolo) analise(d) }, () => estado(false)); graficoDeTempo() }), cada(30e3, 60e3))
   // o radar e a força estão escondidos (23/10) e a nuvem já não os faz (28/10)
-  setInterval(seVisivel(() => api('observacoes').then(observacoes, () => {})), 120e3)
+  setInterval(seVisivel(() => api('observacoes').then(observacoes, () => {})), cada(120e3, 300e3))
 }
 
 // a grelha do mês de hoje (em Lisboa), de segunda a domingo
@@ -1632,7 +1635,7 @@ async function carregarMacro() {
         + '<div class="mc-sp">' + sparkMacro(a.spark) + '<span class="suave">últimas 24 h</span></div></div>').join('')
     + '<div class="mc-nota">O dólar a descer costuma empurrar o ouro para cima; o petróleo a subir costuma ir com ele. Direção pela EMA 50 de 15 min.</div>'
 }
-setInterval(seVisivel(() => { if (est.aba === 'macro') carregarMacro() }), 60e3)
+setInterval(seVisivel(() => { if (est.aba === 'macro') carregarMacro() }), cada(60e3, 300e3))
 
 let abrirFolha = () => {}
 // 24/10 («vê como é o TradingView na app mobile»): no telemóvel é como a app deles. Cada painel ocupa o ecrã e muda-se nos
@@ -1853,7 +1856,7 @@ const TEMAS = [
     el.hidden = false
     el.innerHTML = 'Lucros <b class="num' + cl(r.hoje.eur) + '">' + eur(r.hoje.eur) + ' hoje</b>'
   }
-  carregar(); setInterval(seVisivel(carregar), 60e3)
+  carregar(); setInterval(seVisivel(carregar), cada(60e3, 120e3))
 }
 // 29/10 («aqui, se clicar em ver mais, mostra tipo pop-up»): todos os que fecharam nas últimas 24 h, por cima do ecrã
 {
