@@ -1,6 +1,6 @@
 // O ecrã do Jarvis: lê a API do servidor, ouve o canal de eventos e desenha os painéis (radar, gráfico, máquina do tempo,
 // observações, agora, conta, notícias, calendário, conversa e opções). Lembra o símbolo, o tempo e as camadas.
-import { criarGrafico, numerosAviso } from './grafico.js?v=c23f9a3c0d'
+import { criarGrafico, numerosAviso } from './grafico.js?v=1077bf3d29'
 
 const CODIGO = document.querySelector('meta[name="jarvis-codigo"]').content
 const $ = id => document.getElementById(id)
@@ -632,8 +632,11 @@ let fimVela = null
 // e quanto falta, e o último preço com a variação da semana em 24 h
 // 31/10 (desempenho): de hora a hora, porque Nova Iorque só muda de hora em horas certas. De minuto a minuto, ao sábado eram
 // umas 2 000 voltas, 80 ms com o ecrã preso, duas vezes a cada 30 s (o Agora e a Ordem); dá a mesma hora em 1 360 casos medidos
+// 26/11 (Ação de Graças: fechou às 13:30 de Nova Iorque e o cartão dizia «daqui a 73 h», a contar até domingo): reabre às
+// 18:00 de Nova Iorque de domingo a quinta; ao fim de semana dá a de domingo, como antes
+const DIAS_QUE_REABRE = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu']
 function reabreEm() {
-  for (let t = Math.ceil(Date.now() / 3600e3) * 3600e3, fim = t + 4 * 864e5; t < fim; t += 3600e3) { const ny = horaEm('America/New_York', new Date(t)); if (ny.dia === 'Sun' && ny.h === 18 && ny.m === 0) return t }
+  for (let t = Math.ceil(Date.now() / 3600e3) * 3600e3, fim = t + 4 * 864e5; t < fim; t += 3600e3) { const ny = horaEm('America/New_York', new Date(t)); if (DIAS_QUE_REABRE.includes(ny.dia) && ny.h === 18 && ny.m === 0) return t }
   return null
 }
 setInterval(() => { if (ultimaR && $('brief').querySelector('.mf')) $('brief').innerHTML = mercadoFechado(ultimaR) }, 30e3)
@@ -1766,7 +1769,7 @@ function mAtualizar() {
     return [{ nome: 'Nenhuma', v: '', on: !l.length, radio: true }, { nome: 'Todas', v: '*', on: T.length > 0 && T.every(x => l.includes(x.id)), radio: true },
       { grupo: 'Acertou ao fim de 1 mês, desde 2004' },
       ...T.map(x => ({ v: x.id, on: l.includes(x.id), nomeHtml: '<i class="teoCor" style="background:rgb(' + x.cor + ')"></i>' + esc(x.nome), n: x.n, sub: x.ideia,
-        direita: x.medidos ? x.certos + ' de ' + x.medidos : '' }))]
+        direita: x.medidos ? x.certos + ' de ' + x.medidos + (x.sessoes === 1 ? ' no dia' : x.fimDoAno ? ' até 31/12' : '') : '' }))]   // 26/11: a Ação de Graças vê-se no dia; o dezembro, até 31/12
   }
   const escolherTeo = x => {
     const ids = (ultimasTeorias?.teorias || []).map(t => t.id)

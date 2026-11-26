@@ -269,16 +269,19 @@ class Acontecimentos {
 }
 const VEREDICTO = { certo: ['✓', 'a teoria acertou'], errado: ['✗', 'a teoria falhou'], parado: ['○', 'o ouro quase não mexeu'] }
 // a dica de um acontecimento: o que foi, para onde a teoria mandava o ouro e o que ele fez (do fecho de antes até ao dia, a uma
-// semana, a um mês e a três meses), o melhor momento do mês para o lado da teoria e o veredicto ao fim de um mês
+// semana, a um mês e a três meses), o melhor momento do mês para o lado da teoria e o veredicto ao fim de um mês.
+// 26/11: a teoria que se vê no próprio dia (a Ação de Graças, sessoes 1) diz «no dia» em vez de «ao fim de 1 mês», e a que vai
+// até ao fim do ano (o dezembro, fimDoAno) diz «até ao fim do ano», com o que o ouro fez até lá
 function dicaTeoria(a, T, cor) {
-  const pc = v => v == null ? 'ainda não' : (v > 0 ? '+' : v < 0 ? '-' : '') + fmt(Math.abs(v), 1) + '%', [y, m, d] = a.d.split('-')
+  const pc = v => v == null ? 'ainda não' : (v > 0 ? '+' : v < 0 ? '-' : '') + fmt(Math.abs(v), 1) + '%', [y, m, d] = a.d.split('-'), noDia = T.sessoes === 1
+  const prazo = noDia ? 'no dia' : T.fimDoAno ? 'até ao fim do ano' : 'ao fim de 1 mês'
   const v = VEREDICTO[a.veredicto], cv = a.veredicto === 'certo' ? P.gt : a.veredicto === 'errado' ? P.rt : P.ct
   return '<b style="color:' + cor + '">' + T.nome + '</b> · ' + d + '/' + m + '/' + y + (a.h ? ' às ' + hora(a.t) : '')
     + '<br><b>' + a.nome + '</b>. ' + a.texto
     + '<br>Pela teoria o ouro devia ' + (a.espera > 0 ? 'subir' : 'descer') + '. ' + (a.ref === 'fecho' ? 'Depois do fecho desse dia' : 'Do fecho de antes') + ':'
     + '<br>' + (a.ref === 'fecho' ? 'nesse dia ' : 'no dia ') + pc(a.dia) + ' · 1 semana ' + pc(a.semana) + ' · 1 mês ' + pc(a.mes) + ' · 3 meses ' + pc(a.tres)
-    + (a.melhor ? '<br>No melhor momento do mês: ' + pc(a.melhor.v) + ' a ' + dataAno(a.melhor.t + 43200) : '')
-    + '<br><b style="color:' + cv + '">' + (v ? v[0] + ' ' + v[1] + ' ao fim de 1 mês' : 'Ainda não passou um mês') + '</b>'
+    + (a.melhor ? '<br>No melhor momento ' + (T.fimDoAno ? 'até ao fim do ano' : 'do mês') + ': ' + pc(a.melhor.v) + ' a ' + dataAno(a.melhor.t + 43200) : '')
+    + '<br><b style="color:' + cv + '">' + (v ? v[0] + ' ' + v[1] + ' ' + prazo + (T.fimDoAno ? ': ' + pc(a.fim) : '') : noDia ? 'O dia ainda não acabou' : T.fimDoAno ? 'O ano ainda não acabou' : 'Ainda não passou um mês') + '</b>'
     + (T.medidos ? '<br>Esta teoria desde 2004: acertou ' + T.certos + ' de ' + T.medidos + ' vezes.' : '')
 }
 
