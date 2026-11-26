@@ -268,12 +268,120 @@ class Acontecimentos {
   }
 }
 const VEREDICTO = { certo: ['✓', 'a teoria acertou'], errado: ['✗', 'a teoria falhou'], parado: ['○', 'o ouro quase não mexeu'] }
+const ACERTO = { certo: '✓ acertou', errado: '✗ falhou', parado: '○ o ouro quase não mexeu' }
+const DIA_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+
+// 26/11: as horas de Nova Iorque como no servidor (velas.mjs: verão do 2.º domingo de março ao 1.º de novembro, às 2:00), para
+// as caixas da previsão que acabam depois da última vela: o dia de forex de uma hora (a sessão que acaba às 17:00, em dias desde
+// 1/1/1970, que foi uma quinta) e a hora em que essa sessão acaba
+const domingoNY = (ano, mes, n) => { const d = new Date(Date.UTC(ano, mes, 1)).getUTCDay(); return Date.UTC(ano, mes, 1 + (7 - d) % 7 + 7 * (n - 1)) / 1000 }
+const offNY = t => { const a = new Date(t * 1000).getUTCFullYear(); return t >= domingoNY(a, 2, 2) + 7 * 3600 && t < domingoNY(a, 10, 1) + 6 * 3600 ? -14400 : -18000 }
+const diaFx = t => Math.floor((t + offNY(t) + 7 * 3600) / 86400)
+const fimFx = n => { const l = n * 86400 + 17 * 3600; return l - offNY(l) }
+const util = n => (n + 4) % 7 > 0 && (n + 4) % 7 < 6
+// as velas deste tempo (p) que ainda faltam depois da última (u) até à hora ate: o resto da sessão dela e, por cada sessão de
+// segunda a sexta a seguir, uma vela no gráfico do dia ou as 23 horas de negócio do ouro nos outros
+function velasAte(ate, u, p) {
+  const nu = diaFx(u.time), na = diaFx(ate - 1)
+  let dias = 0
+  for (let n = nu + 1; n <= na; n++) if (util(n)) dias++
+  if (p >= 86400) return dias
+  return Math.max(0, Math.round((Math.min(fimFx(nu), ate) - u.time) / p) - 1) + dias * Math.ceil(82800 / p)
+}
+
+// 26/11 («metas tipo linhas do que costuma acontecer pelo grafico sabes? tipo previsão e acerto», com a prévia aprovada): com
+// uma teoria ligada, cada vez que ela aconteceu leva a previsão feita só com as vezes de antes (prev, do servidor). Uma caixa do
+// fecho de base ao fim do prazo, entre até onde o ouro costuma subir e descer nele; uma linha tracejada do fecho de base até onde
+// costuma fechar; e um ponto onde fechou de verdade (o acerto: ✓ fechou para o lado da previsão, ✗ para o outro, ○ quase não
+// mexeu), ou com o prazo a correr o preço de agora. A caixa e as linhas ficam por baixo das velas; o ponto e os nomes por cima,
+// à direita, dentro da caixa, e só quando cabem nela (sem lugar estão na dica do acontecimento). Com o prazo a correr, os nomes
+// vão à beira direita do gráfico, mesmo com pouca caixa à vista. x dá o sítio do período (xPeriodo, em criarGrafico)
+class Previsao {
+  constructor(o, x) { this.o = o; this.x = x; this.vistas = [{ zOrder: () => 'bottom', renderer: () => ({ draw: t => this.desenha(t, false) }) }, { zOrder: () => 'top', renderer: () => ({ draw: t => this.desenha(t, true) }) }] }
+  attached(p) { this.serie = p.series }
+  detached() {}
+  updateAllViews() {}
+  paneViews() { return this.vistas }
+  desenha(t, cima) {
+    const o = this.o, pr = o.prev, q = this.x(o.de, o.ate)
+    if (!q) return
+    t.useBitmapCoordinateSpace(sc => {
+      const c = sc.context, r = sc.horizontalPixelRatio, k = sc.verticalPixelRatio, W = sc.mediaSize.width, s = this.serie, { x1, x2 } = q
+      if (x2 < 0 || x1 > W) return
+      const preco = v => o.base * (1 + v / 100), y = v => s.priceToCoordinate(v)
+      const yb = y(o.base), yh = y(preco(pr.alto)), yl = y(preco(pr.baixo)), yp = y(preco(pr.fim))
+      if (yb == null || yh == null || yl == null || yp == null) return
+      const reta = (ya, yz) => { c.beginPath(); c.moveTo(x1 * r, ya * k); c.lineTo(x2 * r, yz * k); c.stroke() }, fina = yy => Math.round(yy * k) / k + 0.5 / k
+      if (!cima) {
+        c.save()
+        c.fillStyle = 'rgba(' + o.cor + ',0.08)'; c.fillRect(x1 * r, yh * k, (x2 - x1) * r, (yl - yh) * k)
+        c.lineWidth = r; c.setLineDash([4 * r, 4 * r]); c.strokeStyle = 'rgba(' + o.cor + ',0.55)'
+        reta(fina(yh), fina(yh)); reta(fina(yl), fina(yl))
+        c.setLineDash([r, 3 * r]); c.strokeStyle = P.linhaPreco; reta(fina(yb), fina(yb))
+        c.lineWidth = 1.6 * r; c.setLineDash([6 * r, 4 * r]); c.strokeStyle = 'rgb(' + o.cor + ')'; reta(yb, yp)
+        c.restore()
+        return
+      }
+      const feito = o.fim != null, pct = v => (v > 0 ? '+' : v < 0 ? '-' : '') + fmt(Math.abs(v), 2) + '%', pp = v => fmt(v, 1)
+      // o ponto: na última vela do período, onde fechou (com o prazo acabado) ou o preço de agora
+      let ponto = null
+      if (q.u) {
+        const v = feito ? o.fecho : q.u.close, yy = y(v)
+        if (yy != null) ponto = { x: q.xu, y: yy, v, pc: feito ? o.fim : (v / o.base - 1) * 100, cor: !feito ? P.at : pr.veredicto === 'certo' ? P.gt : pr.veredicto === 'errado' ? P.rt : P.ct }
+      }
+      c.save()
+      if (ponto) ocupar({ x: ponto.x - 6, y: ponto.y - 6, w: 12, h: 12 })
+      // o ponto vai por cima de tudo, no fim (sem nomes à vista, sozinho)
+      const desenhaPonto = () => { if (!ponto) return; c.beginPath(); c.arc(ponto.x * r, ponto.y * k, 4.5 * r, 0, 7); c.fillStyle = ponto.cor; c.fill(); c.lineWidth = 2 * r; c.strokeStyle = P.rotulo; c.stroke() }
+      // os nomes: o da previsão por cima da ponta da linha (por baixo, se a previsão desce) e o do fecho de base do outro lado
+      const sobe = pr.fim >= 0, lado = (o.espera > 0 ? 'subiu' : 'desceu') + ' em ' + pr.lado + ' de ' + pr.n + (o.anual ? ' anos' : ' vezes')
+      const itens = [
+        { texto: 'costuma ir até ' + pp(preco(pr.alto)) + ' · ' + pct(pr.alto), cor: 'rgb(' + o.cor + ')', ya: yh, y: yh },
+        { texto: 'previsão: fecha ' + pp(preco(pr.fim)) + ' · ' + pct(pr.fim) + ' · ' + lado, cor: o.clara, ya: yp, y: yp + (sobe ? -12 : 12) },
+        { texto: 'fecho de ' + DIA_SEMANA[new Date(o.diaBase + 'T12:00:00Z').getUTCDay()] + ' ' + pp(o.base), cor: P.ct, ya: yb, y: yb + (sobe ? 10 : -10) },
+        { texto: 'costuma descer até ' + pp(preco(pr.baixo)) + ' · ' + pct(pr.baixo), cor: 'rgb(' + o.cor + ')', ya: yl, y: yl }
+      ]
+      if (ponto) itens.push({ texto: (feito ? 'acerto: fechou ' : 'até agora: ') + pp(ponto.v) + ' · ' + pct(ponto.pc) + (feito && VEREDICTO[pr.veredicto] ? ' ' + VEREDICTO[pr.veredicto][0] : ''), cor: ponto.cor, ya: ponto.y, y: ponto.y + (ponto.v < o.base ? 14 : -14) })
+      c.font = (11 * r) + 'px -apple-system, sans-serif'; c.textBaseline = 'middle'
+      for (const it of itens) it.w = c.measureText(it.texto).width / r + 8
+      const maior = Math.max(...itens.map(it => it.w)), esq = Math.max(x1, 0)
+      let xr = Math.min(x2, W) - 6
+      if (xr - esq < maior && !(!feito && x2 > W)) { c.restore(); desenhaPonto(); return }
+      // o ponto fica na última vela, onde acabam os nomes: os nomes acabam antes dele, se ainda cabem na caixa
+      if (ponto && ponto.x + 6 > xr - maior && ponto.x - 6 < xr && ponto.x - 9 - maior >= esq) xr = ponto.x - 9
+      // como nas Linhas: pela ordem dos preços (com o gráfico apertado, o da previsão não passa para cima do «costuma ir até»),
+      // pelo menos 16 px entre eles e o grupo à volta dos sítios certos, sem sair do gráfico (uma linha fora dele deixa o nome na
+      // beira). Se bate noutro nome (ou no ponto), o grupo inteiro procura lugar até 30 px acima ou abaixo e, sem ele, 40 px mais
+      // para a esquerda de cada vez, sem sair da caixa (os nomes das posições e dos TP estão na beira direita, onde acaba a caixa
+      // da última vez)
+      itens.sort((a, b) => a.ya - b.ya)
+      itens.forEach((it, n) => { it.yr = n && it.y - itens[n - 1].yr < 16 ? itens[n - 1].yr + 16 : it.y })
+      let desvio = itens.reduce((t, it) => t + it.y - it.yr, 0) / itens.length
+      const H = sc.mediaSize.height, cima0 = itens[0].yr + desvio - 7.5, baixo0 = itens.at(-1).yr + desvio + 7.5
+      if (cima0 < 2) desvio += 2 - cima0; else if (baixo0 > H - 2) desvio -= baixo0 - (H - 2)
+      const lugar = (it, dx, dy) => ({ x: xr + dx - it.w, y: it.yr + desvio + dy - 7.5, w: it.w, h: 15 }), bate = (dx, dy) => itens.some(it => ocupado(lugar(it, dx, dy)))
+      let sitio = null
+      for (let dx = 0; !sitio && xr + dx - maior >= esq - 0.5; dx -= 40)
+        for (let n = 0; n <= 10 && !sitio; n++) { const dy = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 6; if (!bate(dx, dy)) sitio = [dx, dy] }
+      const [dx, dy] = sitio || [0, 0]
+      for (const it of itens) {
+        const l = lugar(it, dx, dy)
+        ocupar(l)
+        c.fillStyle = P.rotulo; c.fillRect(l.x * r, l.y * k, l.w * r, 15 * k)
+        c.fillStyle = it.cor; c.fillText(it.texto, (l.x + 4) * r, (l.y + 7.5) * k)
+      }
+      desenhaPonto()
+      c.restore()
+    })
+  }
+}
 // a dica de um acontecimento: o que foi, para onde a teoria mandava o ouro e o que ele fez (do fecho de antes até ao dia, a uma
 // semana, a um mês e a três meses), o melhor momento do mês para o lado da teoria e o veredicto ao fim de um mês.
 // 26/11: a teoria que se vê no próprio dia (a Ação de Graças, sessoes 1) diz «no dia» em vez de «ao fim de 1 mês», e a que vai
 // até ao fim do ano (o dezembro, fimDoAno) diz «até ao fim do ano», com o que o ouro fez até lá
 function dicaTeoria(a, T, cor) {
   const pc = v => v == null ? 'ainda não' : (v > 0 ? '+' : v < 0 ? '-' : '') + fmt(Math.abs(v), 1) + '%', [y, m, d] = a.d.split('-'), noDia = T.sessoes === 1
+  const pc2 = v => (v > 0 ? '+' : v < 0 ? '-' : '') + fmt(Math.abs(v), 2) + '%'
   const prazo = noDia ? 'no dia' : T.fimDoAno ? 'até ao fim do ano' : 'ao fim de 1 mês'
   const v = VEREDICTO[a.veredicto], cv = a.veredicto === 'certo' ? P.gt : a.veredicto === 'errado' ? P.rt : P.ct
   return '<b style="color:' + cor + '">' + T.nome + '</b> · ' + d + '/' + m + '/' + y + (a.h ? ' às ' + hora(a.t) : '')
@@ -282,6 +390,8 @@ function dicaTeoria(a, T, cor) {
     + '<br>' + (a.ref === 'fecho' ? 'nesse dia ' : 'no dia ') + pc(a.dia) + ' · 1 semana ' + pc(a.semana) + ' · 1 mês ' + pc(a.mes) + ' · 3 meses ' + pc(a.tres)
     + (a.melhor ? '<br>No melhor momento ' + (T.fimDoAno ? 'até ao fim do ano' : 'do mês') + ': ' + pc(a.melhor.v) + ' a ' + dataAno(a.melhor.t + 43200) : '')
     + '<br><b style="color:' + cv + '">' + (v ? v[0] + ' ' + v[1] + ' ' + prazo + (T.fimDoAno ? ': ' + pc(a.fim) : '') : noDia ? 'O dia ainda não acabou' : T.fimDoAno ? 'O ano ainda não acabou' : 'Ainda não passou um mês') + '</b>'
+    + (a.prev ? '<br>Previsão com ' + (T.anual ? 'os ' + a.prev.n + ' anos' : 'as ' + a.prev.n + ' vezes') + ' antes: fecha ' + pc2(a.prev.fim) + ', entre ' + pc2(a.prev.baixo) + ' e ' + pc2(a.prev.alto)
+      + (ACERTO[a.prev.veredicto] ? ' · <b style="color:' + (a.prev.veredicto === 'certo' ? P.gt : a.prev.veredicto === 'errado' ? P.rt : P.ct) + '">' + ACERTO[a.prev.veredicto] + '</b>' : '') : '')
     + (T.medidos ? '<br>Esta teoria desde 2004: acertou ' + T.certos + ' de ' + T.medidos + ' vezes.' : '')
 }
 
@@ -377,6 +487,19 @@ export function criarGrafico(el, { pedirHistoria = null } = {}) {
     let a = 0, b = V.length - 1
     while (a < b) { const m = (a + b) >> 1; if (V[m].time < t) a = m + 1; else b = m }
     return ts.logicalToCoordinate(a)
+  }
+  // 26/11: o sítio de um período nas velas deste tempo (as caixas da previsão das teorias): da beira esquerda da primeira vela
+  // que começa em de ou depois à beira direita da última que começa antes de ate; o que acaba depois da última vela segue para
+  // a direita, nas velas que ainda faltam. u e xu: a última vela dentro do período e o meio dela (o ponto), se já há alguma
+  const xPeriodo = (de, ate) => {
+    const ts = chart.timeScale(), V = serieVelas, p = TFS[tfAtual] || 900, m = ts.options().barSpacing / 2, z = V.at(-1)
+    if (!z || ate <= V[0].time || de > z.time + p) return null
+    const pos = t => { let a = 0, b = V.length; while (a < b) { const h = (a + b) >> 1; if (V[h].time < t) a = h + 1; else b = h } return a }
+    const i1 = pos(de), i2 = pos(ate) - 1, mais = ate > z.time + p ? velasAte(ate, z, p) : 0
+    if (i2 + mais < i1) return null
+    const x1 = ts.logicalToCoordinate(i1), x2 = ts.logicalToCoordinate(i2 + mais)
+    if (x1 == null || x2 == null) return null
+    return { x1: x1 - m, x2: x2 + m, u: i2 >= i1 ? V[i2] : null, xu: i2 >= i1 ? ts.logicalToCoordinate(i2) : null }
   }
   // 25/10 («tava super longe»; no telemóvel «quero algo mais espaçoso»): no 1 s e no telemóvel a escala do preço segue as velas
   // que se veem. Cada linha só a alarga até uma altura das velas acima ou abaixo delas: as LT do 4 h, a 180 $ do preço,
@@ -752,6 +875,11 @@ export function criarGrafico(el, { pedirHistoria = null } = {}) {
         const cor = 'rgb(' + tom(T.cor) + ')'
         itens.push({ time, cor, linha: 'rgba(' + tom(T.cor) + ',0.5)', texto: a.nome + (VEREDICTO[a.veredicto] ? ' ' + VEREDICTO[a.veredicto][0] : '') })
         nota(time, dicaTeoria(a, T, cor))
+        // 26/11: a previsão e o acerto (a peça Previsao). O nome da previsão um pouco mais claro que a teoria no escuro
+        if (a.prev && a.de != null && d.tf !== '1s') {
+          const clara = claro ? cor : 'rgb(' + T.cor.split(',').map(x => Math.round(+x + (255 - x) * 0.3)).join(',') + ')'
+          const pv = new Previsao({ ...a, anual: !!T.anual, cor: tom(T.cor), clara }, xPeriodo); velas.attachPrimitive(pv); caixas.push(pv)
+        }
       }
       teoN = itens.length
       if (itens.length) { const ac = new Acontecimentos(itens, xDe, movel.matches ? 44 : 4); velas.attachPrimitive(ac); caixas.push(ac) }
