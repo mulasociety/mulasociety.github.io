@@ -850,6 +850,17 @@ export function criarGrafico(el, { pedirHistoria = null } = {}) {
     // entradas: desenham-se a seguir e os nomes delas é que sobem ou descem, os preços da entrada ficam colados à direita
     if (camadas.asia && d.asia && (d.tf === '15m' || d.tf === '1h'))
       junta({ de: alinhar(d.asia.de), ate: alinhar(d.asia.ate), hi: d.asia.hi, lo: d.asia.lo, fundo: A(0.05), borda: A(0.55), tracejado: true, texto: 'caixa da Ásia', cor: P.at, esq: true })
+    // 28/11 (as IV walls, como as caixas do reel): com a estratégia escolhida, as duas paredes de cada sessão, da borda de dentro
+    // à de fora (a de cima rosa, a de baixo verde), da primeira à última vela da sessão; a de agora vai até à direita. O nome e
+    // o preço da borda de dentro só nas da última
+    if (ver.includes('ivwalls') && (d.tf === '15m' || d.tf === '1h')) {
+      const W = d.estrategias?.paredes || []
+      W.forEach((w, i) => {
+        const ult = i === W.length - 1, de = alinhar(w.de), ate = w.ate == null ? null : alinhar(w.ate)
+        junta({ de, ate, velas: true, hi: w.cima[1], lo: w.cima[0], fundo: R(0.09), borda: R(0.55), ...(ult ? { texto: 'parede de cima ' + fp(w.cima[0]), cor: P.rt, esq: true } : {}) })
+        junta({ de, ate, velas: true, hi: w.baixo[0], lo: w.baixo[1], fundo: G(0.09), borda: G(0.55), ...(ult ? { texto: 'parede de baixo ' + fp(w.baixo[0]), cor: P.gt, esq: true } : {}) })
+      })
+    }
     // o mapa do diário: caixas a toda a largura, tracejadas, por baixo dos níveis do dia
     if (camadas.diario) for (const z of d.diario || []) {
       const cor = z.lado === 'venda' ? P.r : z.lado === 'compra' ? P.g : P.a
